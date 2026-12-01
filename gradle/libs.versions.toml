@@ -1,8 +1,8 @@
 [versions]
 agp = "9.4.1"
-kotlin = "2.4.20"
+kotlin = "2.4.21"
 # KSP is versioned independently of Kotlin since KSP2.
-ksp = "2.3.12"
+ksp = "2.3.14"
 ktlint = "14.2.0"
 ktlintTool = "1.8.0"
 # detekt 2 is still in alpha; it is taken deliberately for the K2 frontend, which is what
@@ -22,7 +22,7 @@ okhttp = "4.12.0"
 coil = "3.6.3"
 work = "2.12.0"
 youtubePlayer = "13.0.0"
-kotlinxSerialization = "1.11.0"
+kotlinxSerialization = "1.13.0"
 junit = "4.13.2"
 androidxJunit = "1.3.0"
 espresso = "3.7.0"
