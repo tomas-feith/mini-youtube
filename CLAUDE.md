@@ -54,6 +54,12 @@ absent-tolerant `keystore.properties` signing block.
 - **`MainActivity` declares `configChanges` for orientation.** Fullscreen rotates to
   landscape, and recreating the activity would tear down the player's WebView and restart
   the video.
+- **Picture-in-picture relies on the player pausing only on `ON_STOP`.** The library's
+  lifecycle observer pauses on stop, never on pause, and the floating window keeps the
+  activity paused but not stopped, so playback carries on; closing the window stops it.
+  Pausing the player on `ON_PAUSE` would freeze the window. Auto-enter is on only while
+  the player screen is up and the video is playing (verified on device: opening a link
+  with the "YouTube" button does not trigger it, only leaving the app does).
 - **The backlog and channels ViewModels are activity-scoped** in the nav host: the
   player's "Mark as watched" goes through the backlog's so its undo snackbar shows where
   the user lands, and a shared link starts following before the channels screen exists.
