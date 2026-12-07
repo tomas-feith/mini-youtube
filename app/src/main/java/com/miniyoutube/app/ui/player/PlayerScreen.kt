@@ -2,6 +2,7 @@ package com.miniyoutube.app.ui.player
 
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,6 +47,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toAndroidRect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -55,6 +60,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.miniyoutube.app.data.VideoWithChannel
 import com.miniyoutube.app.domain.relativeAge
 import com.miniyoutube.app.domain.watchUrl
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants
@@ -81,6 +87,10 @@ fun PlayerScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var fullscreen by remember { mutableStateOf<Fullscreen?>(null) }
     var error by remember { mutableStateOf<PlayerConstants.PlayerError?>(null) }
+    var player by remember { mutableStateOf<YouTubePlayer?>(null) }
+    var playing by remember { mutableStateOf(false) }
+    var playerBounds by remember { mutableStateOf<Rect?>(null) }
+    val inPip = rememberIsInPictureInPicture()
     val context = LocalContext.current
     val openInYouTube = {
         context.startActivity(Intent(Intent.ACTION_VIEW, watchUrl(viewModel.videoId).toUri()))
@@ -88,18 +98,31 @@ fun PlayerScreen(
 
     FullscreenWindow(active = fullscreen != null)
     BackHandler(enabled = fullscreen != null) { fullscreen?.exit?.invoke() }
+    PictureInPictureEffect(
+        playing = playing,
+        // In fullscreen the video is the whole window, which is what a null hint means.
+        sourceRect = playerBounds.takeIf { fullscreen == null },
+        onPlay = { player?.play() },
+        onPause = { player?.pause() },
+    )
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
-                TopAppBar(
-                    title = {},
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    },
-                )
+                // The floating window shows the video alone.
+                if (!inPip) {
+                    TopAppBar(
+                        title = {},
+                        navigationIcon = {
+                            IconButton(onClick = onBack) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back",
+                                )
+                            }
+                        },
+                    )
+                }
             },
         ) { padding ->
             val ready = state as? PlayerState.Ready ?: return@Scaffold
@@ -108,8 +131,23 @@ fun PlayerScreen(
             // player must not be sent back to it on every save.
             val startAt = remember(viewModel.videoId) { video?.resumeAtSeconds ?: 0 }
 
-            Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
-                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
+            // The player stays first in this column whatever else shows, so switching in
+            // and out of the floating window never recreates it and restarts the video.
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(if (inPip) PaddingValues() else padding)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .background(Color.Black)
+                        .onGloballyPositioned {
+                            playerBounds = it.boundsInWindow().toAndroidRect()
+                        },
+                ) {
                     YouTubePlayerBox(
                         videoId = viewModel.videoId,
                         startAtSeconds = startAt,
@@ -117,64 +155,85 @@ fun PlayerScreen(
                         onEnded = viewModel::onEnded,
                         onError = { error = it },
                         onFullscreen = { fullscreen = it },
+                        onPlayer = { player = it },
+                        onPlaying = { playing = it },
                     )
                 }
 
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(16.dp),
-                ) {
-                    error?.let {
-                        Text(errorText(it), color = MaterialTheme.colorScheme.error)
-                    }
-                    if (video != null) {
-                        Text(video.title, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "${video.channelTitle} · " +
-                                relativeAge(Instant.ofEpochMilli(video.publishedAt), Instant.now()),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    // Flow rather than Row: both buttons side by side overflow a 360dp phone.
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        when {
-                            video == null -> {}
-
-                            video.watchedAt == null -> {
-                                Button(onClick = { onMarkWatched(video.id) }) {
-                                    Icon(Icons.Outlined.Check, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Mark as watched")
-                                }
-                            }
-
-                            else -> {
-                                OutlinedButton(onClick = viewModel::markUnwatched) {
-                                    Icon(
-                                        Icons.AutoMirrored.Outlined.Undo,
-                                        contentDescription = null,
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Back to backlog")
-                                }
-                            }
-                        }
-                        OutlinedButton(onClick = openInYouTube) {
-                            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("YouTube")
-                        }
-                    }
+                if (!inPip) {
+                    PlayerDetails(
+                        video = video,
+                        error = error,
+                        onMarkWatched = onMarkWatched,
+                        onMarkUnwatched = viewModel::markUnwatched,
+                        onOpenInYouTube = openInYouTube,
+                    )
                 }
             }
         }
 
         fullscreen?.let { FullscreenHost(it.view) }
+    }
+}
+
+@Composable
+private fun PlayerDetails(
+    video: VideoWithChannel?,
+    error: PlayerConstants.PlayerError?,
+    onMarkWatched: (String) -> Unit,
+    onMarkUnwatched: () -> Unit,
+    onOpenInYouTube: () -> Unit,
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(16.dp),
+    ) {
+        error?.let {
+            Text(errorText(it), color = MaterialTheme.colorScheme.error)
+        }
+        if (video != null) {
+            Text(video.title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                "${video.channelTitle} · " +
+                    relativeAge(Instant.ofEpochMilli(video.publishedAt), Instant.now()),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        // Flow rather than Row: both buttons side by side overflow a 360dp phone.
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when {
+                video == null -> {}
+
+                video.watchedAt == null -> {
+                    Button(onClick = { onMarkWatched(video.id) }) {
+                        Icon(Icons.Outlined.Check, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Mark as watched")
+                    }
+                }
+
+                else -> {
+                    OutlinedButton(onClick = onMarkUnwatched) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.Undo,
+                            contentDescription = null,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Back to backlog")
+                    }
+                }
+            }
+            OutlinedButton(onClick = onOpenInYouTube) {
+                Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("YouTube")
+            }
+        }
     }
 }
 
@@ -194,6 +253,8 @@ private fun YouTubePlayerBox(
     onEnded: () -> Unit,
     onError: (PlayerConstants.PlayerError) -> Unit,
     onFullscreen: (Fullscreen?) -> Unit,
+    onPlayer: (YouTubePlayer) -> Unit,
+    onPlaying: (Boolean) -> Unit,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // The view outlives any one composition, so its listeners read the latest callbacks
@@ -202,6 +263,8 @@ private fun YouTubePlayerBox(
     val ended by rememberUpdatedState(onEnded)
     val failed by rememberUpdatedState(onError)
     val fullscreen by rememberUpdatedState(onFullscreen)
+    val ready by rememberUpdatedState(onPlayer)
+    val playing by rememberUpdatedState(onPlaying)
 
     AndroidView(
         factory = { context ->
@@ -230,6 +293,7 @@ private fun YouTubePlayerBox(
                 initialize(
                     object : AbstractYouTubePlayerListener() {
                         override fun onReady(youTubePlayer: YouTubePlayer) {
+                            ready(youTubePlayer)
                             youTubePlayer.loadVideo(videoId, startAtSeconds.toFloat())
                         }
 
@@ -243,7 +307,11 @@ private fun YouTubePlayerBox(
                             state: PlayerConstants.PlayerState,
                         ) {
                             // Keep the screen awake while a video plays, and only then.
-                            playerView.keepScreenOn = state == PlayerConstants.PlayerState.PLAYING
+                            val isPlaying = state == PlayerConstants.PlayerState.PLAYING
+                            playerView.keepScreenOn = isPlaying
+                            // A stall mid-video is not a pause: the floating window's
+                            // button would flicker to "Play" on every rebuffer.
+                            if (state != PlayerConstants.PlayerState.BUFFERING) playing(isPlaying)
                             if (state == PlayerConstants.PlayerState.ENDED) ended()
                         }
 
