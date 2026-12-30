@@ -1,8 +1,10 @@
 package com.miniyoutube.app
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.miniyoutube.app.domain.isVideoId
@@ -19,7 +21,15 @@ class MainActivity : ComponentActivity() {
     private val launchRequest = MutableStateFlow<LaunchRequest?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        // Always light icons: the app is dark whatever the phone's theme, and the default
+        // follows the phone, which drew dark icons on a dark bar in light mode.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            // Auto, but always answering dark: only this style keeps the system's scrim
+            // behind the navigation buttons, which otherwise sit on top of the page's text.
+            navigationBarStyle =
+                SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { true },
+        )
         super.onCreate(savedInstanceState)
 
         // Only on a fresh start: after a configuration change or process restore the
