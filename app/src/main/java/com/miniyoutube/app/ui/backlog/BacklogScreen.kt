@@ -24,8 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.NotificationsOff
-import androidx.compose.material.icons.outlined.Subscriptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -61,6 +59,8 @@ import com.miniyoutube.app.data.VideoWithChannel
 import com.miniyoutube.app.domain.relativeAge
 import com.miniyoutube.app.notify.canPostNotifications
 import com.miniyoutube.app.ui.components.VideoThumbnail
+import com.miniyoutube.app.ui.icons.NotificationsOff
+import com.miniyoutube.app.ui.icons.Subscriptions
 import kotlinx.coroutines.delay
 import java.time.Instant
 
